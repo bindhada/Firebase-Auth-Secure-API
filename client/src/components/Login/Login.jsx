@@ -1,6 +1,8 @@
+
 import {
   GithubAuthProvider,
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   getAuth,
   signInWithPopup,
@@ -10,86 +12,96 @@ import app from "../../firebase/firebase.init";
 import { useState } from "react";
 
 const Login = () => {
-  const [user, setUser] = useState();
+  const [user, setUser] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   const auth = getAuth(app);
   const googleProvider = new GoogleAuthProvider();
   const githubProvider = new GithubAuthProvider();
 
   const handleGoogleSignIn = async () => {
+    setError("");
+    setMessage("");
+
     try {
       const result = await signInWithPopup(auth, googleProvider);
       const loggedInUser = result.user;
-      console.log("User:", loggedInUser);
-
-      // Retrieve the token
       const token = await loggedInUser.getIdToken(true);
-      console.log("Token:", token);
 
-      // Save token to localStorage (or secure storage)
       localStorage.setItem("token", token);
-
-      // Set the user in your application state
       setUser(loggedInUser);
     } catch (error) {
-      console.error("Error during sign-in:", error.message);
+      setError(error.message);
     }
   };
 
-  const handleGithubSignIn = () => {
-    signInWithPopup(auth, githubProvider)
-      .then((result) => {
-        const loggedInUser = result.user;
-        console.log(loggedInUser);
-        setUser(loggedInUser);
-      })
-      .catch((error) => {
-        console.log("error", error.message);
-      });
+  const handleGithubSignIn = async () => {
+    setError("");
+    setMessage("");
+
+    try {
+      const result = await signInWithPopup(auth, githubProvider);
+      setUser(result.user);
+    } catch (error) {
+      setError(error.message);
+    }
   };
 
-  const doLogin = async (email, password) => {
-    // setLoading(true);
+  const handleRegister = async (event) => {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
     try {
-      const result = await signInWithEmailAndPassword(auth, email, password);
-      const loggedInUser = result.user;
-      const token = await loggedInUser.getIdToken();
+      const result = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+
+      const token = await result.user.getIdToken();
       localStorage.setItem("token", token);
-      setUser(loggedInUser);
-    } catch (err) {
-      console.log(err);
+      setUser(result.user);
+      setMessage("Registration successful!");
+    } catch (error) {
+      setError(error.code);
     }
   };
 
   const handleEmailPasswordLogin = async (event) => {
     event.preventDefault();
+    setError("");
+    setMessage("");
 
-    if (!email || !password) {
-      console.log("Please provide both email and password.");
-      return;
+    try {
+      const result = await signInWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+
+      const token = await result.user.getIdToken();
+      localStorage.setItem("token", token);
+      setUser(result.user);
+      setMessage("Login successful!");
+    } catch (error) {
+      setError(error.code);
     }
-
-    await doLogin(email, password);
   };
 
   const handleSignOut = async () => {
     try {
       await signOut(auth);
-      console.log("User Signed out successfully!");
+      localStorage.removeItem("token");
       setUser(null);
+      setMessage("Signed out successfully.");
+      setError("");
     } catch (error) {
-      console.log("error", error.message);
+      setError(error.message);
     }
-    signOut(auth)
-      .then((result) => {
-        console.log(result);
-        setUser(null);
-      })
-      .catch((error) => {
-        console.log(error);
-      });
   };
 
   const fetchSecureData = async () => {
@@ -97,13 +109,11 @@ const Login = () => {
       const currentUser = auth.currentUser;
 
       if (!currentUser) {
-        console.log("No user is signed in.");
+        setError("No user is signed in.");
         return;
       }
 
       const token = await currentUser.getIdToken(true);
-
-      localStorage.setItem("token", token);
 
       const response = await fetch("http://localhost:5001/secure-data", {
         headers: {
@@ -111,14 +121,16 @@ const Login = () => {
         },
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        console.log("Secure data:", data);
-      } else {
-        console.log("Failed to fetch secure data:", response.status);
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to fetch secure data.");
       }
+
+      console.log("Secure data:", data);
+      setMessage("Secure data fetched successfully. Check the console.");
     } catch (error) {
-      console.log("Error fetching secure data:", error.message);
+      setError(error.message);
     }
   };
 
@@ -128,34 +140,47 @@ const Login = () => {
         <>
           <button onClick={handleSignOut}>Sign Out</button>
           <button onClick={fetchSecureData}>Fetch Secure Data</button>
+
+          <div>
+            <h3>User: {user.displayName || "Email user"}</h3>
+            <p>Email: {user.email}</p>
+          </div>
         </>
       ) : (
         <div>
           <button onClick={handleGoogleSignIn}>Google Login</button>
           <button onClick={handleGithubSignIn}>Github Login</button>
-          <form onSubmit={handleEmailPasswordLogin}>
+
+          <h3>Email and Password</h3>
+
+          <form onSubmit={handleRegister}>
             <input
               type="email"
               placeholder="Email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              required
             />
+
             <input
               type="password"
-              placeholder="Password"
+              placeholder="Password (at least 6 characters)"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
+              required
             />
-            <button type="submit">Email and Password Login</button>
+
+            <button type="submit">Register</button>
+          </form>
+
+          <form onSubmit={handleEmailPasswordLogin}>
+            <button type="submit">Log in</button>
           </form>
         </div>
       )}
-      {user && (
-        <div>
-          <h3>User: {user.displayName}</h3>
-          <p>Email: {user.email}</p>
-        </div>
-      )}
+
+      {error && <p style={{ color: "red" }}>Error: {error}</p>}
+      {message && <p style={{ color: "green" }}>{message}</p>}
     </div>
   );
 };
